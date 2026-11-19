@@ -1,0 +1,2 @@
+``hkdf_expand`` now raises ``ValueError`` for negative output lengths and lengths
+greater than the HKDF-SHA256 limit of 8160 bytes.
