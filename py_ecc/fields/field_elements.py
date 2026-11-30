@@ -155,7 +155,7 @@ class FQ:
         if isinstance(other, FQ):
             return self.n == other.n
         elif is_integer(other):
-            return self.n == other
+            return self.n == other % self.field_modulus
         else:
             raise TypeError(
                 f"Expected an int or FQ object, but got object of type {type(other)}"
