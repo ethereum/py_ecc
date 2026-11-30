@@ -251,6 +251,16 @@ def test_FQ_and_FQP_reject_bools(FQ, FQ2):
         FQ2([1, 2]) * True
 
 
+def test_FQ_equality_with_unreduced_int(FQ):
+    modulus = FQ.field_modulus
+    assert FQ(-1) == -1
+    assert FQ(-1) == modulus - 1
+    assert FQ(1) == 1 + modulus
+    assert FQ(0) == modulus
+    assert FQ(2) != 3 + modulus
+    assert not (FQ(-1) != -1)
+
+
 def test_G1_object(G1, eq, double, add, multiply, curve_order, is_inf):
     assert eq(add(add(double(G1), G1), G1), double(double(G1)))
     assert not eq(double(G1), G1)
