@@ -1,0 +1,1 @@
+``FQ.__eq__`` now reduces an integer operand modulo the field modulus, so ``FQ(-1) == -1`` and ``FQ(1) == 1 + field_modulus`` are ``True``, matching the reduction done by the ``FQ`` constructor.
