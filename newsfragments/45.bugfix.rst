@@ -1,0 +1,1 @@
+``FQP.__eq__`` now checks the field modulus and the modulus coefficients before the coefficients. Elements of different degree, such as ``FQP([1, 2, 3], ...)`` and ``FQP([1, 2], ...)``, are no longer equal. Comparing two ``FQP`` objects of different fields now returns ``False`` instead of raising ``TypeError``, so equality between an ``FQP`` and its subclasses is symmetric.

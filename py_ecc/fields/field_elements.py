@@ -340,15 +340,18 @@ class FQP:
         return repr(self.coeffs)
 
     def __eq__(self: T_FQP, other: Any) -> bool:
-        if not isinstance(other, type(self)):
+        if not isinstance(other, FQP):
             raise TypeError(
                 f"Expected an FQP object, but got object of type {type(other)}"
             )
 
-        for c1, c2 in zip(self.coeffs, other.coeffs):
-            if c1 != c2:
-                return False
-        return True
+        # Elements of different fields are never equal, even when one
+        # coefficient list is a prefix of the other.
+        return (
+            self.field_modulus == other.field_modulus
+            and self.modulus_coeffs == other.modulus_coeffs
+            and self.coeffs == other.coeffs
+        )
 
     def __ne__(self: T_FQP, other: Any) -> bool:
         return not self == other

@@ -10,15 +10,19 @@ from py_ecc.fields import (
     bls12_381_FQ,
     bls12_381_FQ2,
     bls12_381_FQ12,
+    bls12_381_FQP,
     bn128_FQ,
     bn128_FQ2,
     bn128_FQ12,
+    bn128_FQP,
     optimized_bls12_381_FQ,
     optimized_bls12_381_FQ2,
     optimized_bls12_381_FQ12,
+    optimized_bls12_381_FQP,
     optimized_bn128_FQ,
     optimized_bn128_FQ2,
     optimized_bn128_FQ12,
+    optimized_bn128_FQP,
 )
 from py_ecc.fields.field_properties import (
     field_properties,
@@ -68,6 +72,20 @@ def FQ12(lib):
         return bls12_381_FQ12
     elif lib == optimized_bls12_381:
         return optimized_bls12_381_FQ12
+    else:
+        raise Exception("Library Not Found")
+
+
+@pytest.fixture
+def FQP(lib):
+    if lib == bn128:
+        return bn128_FQP
+    elif lib == optimized_bn128:
+        return optimized_bn128_FQP
+    elif lib == bls12_381:
+        return bls12_381_FQP
+    elif lib == optimized_bls12_381:
+        return optimized_bls12_381_FQP
     else:
         raise Exception("Library Not Found")
 
@@ -249,6 +267,45 @@ def test_FQ_and_FQP_reject_bools(FQ, FQ2):
         FQ2([True, 2])
     with pytest.raises(TypeError):
         FQ2([1, 2]) * True
+
+
+def test_FQP_equality_checks_degree_and_modulus(FQP, FQ2, FQ12):
+    # different degree, the shorter coeffs are a prefix of the longer ones
+    assert FQP([1, 2, 3], (1, 0, 0)) != FQP([1, 2], (1, 0))
+    assert FQP([1, 2], (1, 0)) != FQP([1, 2, 3], (1, 0, 0))
+    assert not FQP([1, 2, 3], (1, 0, 0)) == FQP([1, 2], (1, 0))
+    assert FQ2.one() != FQ12.one()
+    assert FQ12.one() != FQ2.one()
+    # same degree and coeffs, different modulus
+    assert FQP([1, 2], (1, 0)) != FQP([1, 2], (2, 0))
+    assert not FQP([1, 2], (1, 0)) == FQP([1, 2], (2, 0))
+    # equal elements are still equal
+    assert FQP([1, 2], (1, 0)) == FQP([1, 2], (1, 0))
+    assert not FQP([1, 2], (1, 0)) != FQP([1, 2], (1, 0))
+    assert FQ2([1, 2]) == FQ2([1, 2])
+    assert FQ12.one() == FQ12([1] + [0] * 11)
+    assert FQ2([1, 2]) != FQ2([1, 3])
+    # equality is symmetric between FQP and its subclasses
+    fq2_a = FQP([2, 3], FQ2.FQ2_MODULUS_COEFFS)
+    fq2_b = FQ2([2, 3])
+    assert fq2_a == fq2_b
+    assert fq2_b == fq2_a
+    assert fq2_b != FQP([2, 3], (2, 0))
+    # comparing with a non FQP object still raises
+    with pytest.raises(TypeError):
+        assert FQ2([1, 2]) == 1
+
+
+@pytest.mark.parametrize(
+    "bn128_FQ2_cls,bls12_381_FQ2_cls",
+    (
+        (bn128_FQ2, bls12_381_FQ2),
+        (optimized_bn128_FQ2, optimized_bls12_381_FQ2),
+    ),
+)
+def test_FQP_equality_checks_field_modulus(bn128_FQ2_cls, bls12_381_FQ2_cls):
+    assert bn128_FQ2_cls([1, 2]) != bls12_381_FQ2_cls([1, 2])
+    assert bls12_381_FQ2_cls([1, 2]) != bn128_FQ2_cls([1, 2])
 
 
 def test_G1_object(G1, eq, double, add, multiply, curve_order, is_inf):
