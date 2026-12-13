@@ -209,9 +209,9 @@ def miller_loop(
             f_den = f_den * _d
             R = add(R, nQ)
     # assert R == multiply(Q, ate_loop_count)
-    Q1 = (Q[0] ** field_modulus, Q[1] ** field_modulus, Q[2] ** field_modulus)
+    Q1 = (exp_by_p(Q[0]), exp_by_p(Q[1]), exp_by_p(Q[2]))
     # assert is_on_curve(Q1, b12)
-    nQ2 = (Q1[0] ** field_modulus, -Q1[1] ** field_modulus, Q1[2] ** field_modulus)
+    nQ2 = (_exp_by_p2(Q[0]), -_exp_by_p2(Q[1]), _exp_by_p2(Q[2]))
     # assert is_on_curve(nQ2, b12)
     _n1, _d1 = linefunc(R, Q1, P)
     R = add(R, Q1)
@@ -219,7 +219,7 @@ def miller_loop(
     f = f_num * _n1 * _n2 / (f_den * _d1 * _d2)
     # R = add(R, nQ2) This line is in many specifications but technically does nothing
     if final_exponentiate:
-        return f ** ((field_modulus**12 - 1) // curve_order)
+        return _final_exponentiate_fq12(f)
     else:
         return f
 
@@ -239,5 +239,97 @@ def pairing(
     )
 
 
+_w_p = FQ12([0, 1] + [0] * 10) ** field_modulus
+exptable: list[FQ12] = [FQ12.one()]
+for _ in range(11):
+    exptable.append(exptable[-1] * _w_p)
+
+_exp_p_pairs = tuple(
+    (
+        int(exptable[i].coeffs[i]),
+        int(exptable[i + 6].coeffs[i]),
+        int(exptable[i].coeffs[i + 6]),
+        int(exptable[i + 6].coeffs[i + 6]),
+    )
+    for i in range(6)
+)
+
+
+def exp_by_p(x: FQ12) -> FQ12:
+    c = x.coeffs
+    out = [0] * 12
+    for i, (t00, t10, t01, t11) in enumerate(_exp_p_pairs):
+        a0 = int(c[i])
+        a1 = int(c[i + 6])
+        out[i] = (a0 * t00 + a1 * t10) % field_modulus
+        out[i + 6] = (a0 * t01 + a1 * t11) % field_modulus
+    return FQ12._from_coeffs(tuple(out))
+
+
+_gamma_p2 = int(exp_by_p(_w_p).coeffs[1])
+_p2_table = tuple(pow(_gamma_p2, i, field_modulus) for i in range(12))
+
+
+def _exp_by_p2(x: FQ12) -> FQ12:
+    return FQ12._from_coeffs(
+        tuple((int(c) * g) % field_modulus for c, g in zip(x.coeffs, _p2_table))
+    )
+
+
+def _conj(x: FQ12) -> FQ12:
+    c = x.coeffs
+    p = field_modulus
+    return FQ12._from_coeffs(
+        (
+            int(c[0]),
+            (-int(c[1])) % p,
+            int(c[2]),
+            (-int(c[3])) % p,
+            int(c[4]),
+            (-int(c[5])) % p,
+            int(c[6]),
+            (-int(c[7])) % p,
+            int(c[8]),
+            (-int(c[9])) % p,
+            int(c[10]),
+            (-int(c[11])) % p,
+        )
+    )
+
+
+_bn_x = (ate_loop_count - 2) // 6
+
+
+def _final_exponentiate_fq12(p: FQ12) -> FQ12:
+    if p == FQ12.zero():
+        return p
+    # Easy part: p^((p^6 - 1)(p^2 + 1))
+    p2 = _exp_by_p2(p) * p
+    f = _conj(p2) / p2
+
+    # Hard part: f^((p^4 - p^2 + 1) // curve_order)
+    # Using x = (ate_loop_count - 2) // 6:
+    # (p^4 - p^2 + 1) // curve_order =
+    #   p^3 + (6x^2 + 1)*p^2 + (-36x^3 - 18x^2 - 12x + 1)*p
+    #   + (-36x^3 - 30x^2 - 18x - 2)
+    f1 = f**_bn_x
+    f2 = f1**_bn_x
+    f3 = f2**_bn_x
+    f1_sq = f1 * f1
+    f2_sq = f2 * f2
+    f2_cu = f2_sq * f2
+    f2_6 = f2_cu * f2_cu
+    f3_6 = f3**6
+    y = (f3_6 * f2_cu * f1_sq) ** 6
+
+    t3 = exp_by_p(_exp_by_p2(f))
+    t2 = _exp_by_p2(f2_6 * f)
+    t1 = exp_by_p(f * _conj(y))
+    t0 = _conj(y * (f2_sq * f1) ** 6 * (f * f))
+    return t3 * t2 * t1 * t0
+
+
 def final_exponentiate(p: Optimized_Field) -> Optimized_Field:
+    if type(p) is FQ12:
+        return _final_exponentiate_fq12(p)  # type: ignore[return-value]
     return p ** ((field_modulus**12 - 1) // curve_order)

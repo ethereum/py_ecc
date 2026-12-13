@@ -1,4 +1,5 @@
 import pytest
+import random
 
 from py_ecc import (
     bls12_381,
@@ -22,6 +23,11 @@ from py_ecc.fields import (
 )
 from py_ecc.fields.field_properties import (
     field_properties,
+)
+from py_ecc.fields.optimized_field_elements import (
+    FQ2 as OptimizedFQ2,
+    FQ12 as OptimizedFQ12,
+    FQP as OptimizedFQP,
 )
 
 
@@ -387,6 +393,110 @@ def test_pairing_composit_check(G1, G2, multiply, pairing):
     p3 = pairing(multiply(G2, 27), multiply(G1, 37))
     po3 = pairing(G2, multiply(G1, 999))
     assert p3 == po3
+
+
+@pytest.mark.parametrize(
+    "lib,F2,F12",
+    [
+        (optimized_bls12_381, optimized_bls12_381_FQ2, optimized_bls12_381_FQ12),
+        (optimized_bn128, optimized_bn128_FQ2, optimized_bn128_FQ12),
+    ],
+)
+def test_optimized_extension_field_arithmetic_matches_generic_fqp(lib, F2, F12):
+    rng = random.Random(0)
+    p = lib.field_modulus
+    for _ in range(25):
+        a2 = F2([rng.randrange(p) for _ in range(2)])
+        b2 = F2([rng.randrange(p) for _ in range(2)])
+        assert a2 * b2 == OptimizedFQP.__mul__(a2, b2)
+        assert a2 * a2 == OptimizedFQP.__mul__(a2, a2)
+        assert a2 + b2 == OptimizedFQP.__add__(a2, b2)
+        assert a2 - b2 == OptimizedFQP.__sub__(a2, b2)
+        assert -a2 == OptimizedFQP.__neg__(a2)
+        assert a2 * 7 == OptimizedFQP.__mul__(a2, 7)
+        assert 7 * a2 == OptimizedFQP.__mul__(a2, 7)
+
+        a12 = F12([rng.randrange(p) for _ in range(12)])
+        b12 = F12([rng.randrange(p) for _ in range(12)])
+        assert a12 * b12 == OptimizedFQP.__mul__(a12, b12)
+        assert a12 * a12 == OptimizedFQP.__mul__(a12, a12)
+        assert a12 + b12 == OptimizedFQP.__add__(a12, b12)
+        assert a12 - b12 == OptimizedFQP.__sub__(a12, b12)
+        assert -a12 == OptimizedFQP.__neg__(a12)
+        assert a12 * 7 == OptimizedFQP.__mul__(a12, 7)
+        assert 7 * a12 == OptimizedFQP.__mul__(a12, 7)
+        assert a12**0 == F12.one()
+        assert a12**1 == a12
+        assert a12**5 == a12 * a12 * a12 * a12 * a12
+
+
+def test_optimized_extension_field_custom_subclasses():
+    class CustomFQ2Binomial(OptimizedFQ2):
+        field_modulus = 101
+        FQ2_MODULUS_COEFFS = (3, 0)
+
+    class CustomFQ2General(OptimizedFQ2):
+        field_modulus = 101
+        FQ2_MODULUS_COEFFS = (3, 7)
+
+    class CustomFQ12Trinomial(OptimizedFQ12):
+        field_modulus = 101
+        FQ12_MODULUS_COEFFS = (5, 0, 0, 0, 0, 0, -3, 0, 0, 0, 0, 0)
+
+    class CustomFQ12General(OptimizedFQ12):
+        field_modulus = 101
+        FQ12_MODULUS_COEFFS = (5, 1, 0, 0, 0, 0, -3, 0, 2, 0, 0, 0)
+
+    rng = random.Random(1)
+    for cls, degree in (
+        (CustomFQ2Binomial, 2),
+        (CustomFQ2General, 2),
+        (CustomFQ12Trinomial, 12),
+        (CustomFQ12General, 12),
+    ):
+        for _ in range(10):
+            a = cls([rng.randrange(101) for _ in range(degree)])
+            b = cls([rng.randrange(101) for _ in range(degree)])
+            assert a * b == OptimizedFQP.__mul__(a, b)
+            assert a * a == OptimizedFQP.__mul__(a, a)
+            assert a + b == OptimizedFQP.__add__(a, b)
+            assert a - b == OptimizedFQP.__sub__(a, b)
+            assert -a == OptimizedFQP.__neg__(a)
+
+    a_fq = optimized_bls12_381_FQ2(
+        [optimized_bls12_381_FQ(12), optimized_bls12_381_FQ(34)]
+    )
+    b_fq = optimized_bls12_381_FQ2(
+        [optimized_bls12_381_FQ(56), optimized_bls12_381_FQ(78)]
+    )
+    assert a_fq * b_fq == OptimizedFQP.__mul__(a_fq, b_fq)
+    assert a_fq + b_fq == OptimizedFQP.__add__(a_fq, b_fq)
+
+
+@pytest.mark.parametrize(
+    "olib,rlib",
+    [
+        (optimized_bls12_381, bls12_381),
+        (optimized_bn128, bn128),
+    ],
+)
+def test_optimized_final_exponentiate_matches_direct_pow(olib, rlib):
+    rng = random.Random(2)
+    exp = (olib.field_modulus**12 - 1) // olib.curve_order
+
+    assert olib.final_exponentiate(olib.FQ12.zero()) == olib.FQ12.zero()
+    assert olib.final_exponentiate(olib.FQ12.one()) == olib.FQ12.one()
+
+    rand_el = olib.FQ12([rng.randrange(olib.field_modulus) for _ in range(12)])
+    assert olib.final_exponentiate(rand_el) == rand_el**exp
+
+    p_opt = olib.pairing(olib.G2, olib.G1)
+    p_raw = olib.pairing(olib.G2, olib.G1, final_exponentiate=False)
+    assert p_opt == p_raw**exp
+    assert olib.final_exponentiate(p_raw) == p_opt
+
+    p_ref = rlib.pairing(rlib.G2, rlib.G1)
+    assert tuple(int(c) for c in p_opt.coeffs) == tuple(int(c) for c in p_ref.coeffs)
 
 
 r"""
