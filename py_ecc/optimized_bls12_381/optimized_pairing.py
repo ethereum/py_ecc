@@ -214,7 +214,7 @@ def miller_loop(
     f = f_num / f_den
     # R = add(R, nQ2) This line is in many specifications but technically does nothing
     if final_exponentiate:
-        return f ** ((field_modulus**12 - 1) // curve_order)
+        return _final_exponentiate(f)
     else:
         return f
 
@@ -232,18 +232,81 @@ def pairing(
     return miller_loop(Q, P, final_exponentiate=final_exponentiate)
 
 
-exptable = [FQ12([0] * i + [1] + [0] * (11 - i)) ** field_modulus for i in range(12)]
+_w_p = FQ12([0, 1] + [0] * 10) ** field_modulus
+exptable: list[FQ12] = [FQ12.one()]
+for _ in range(11):
+    exptable.append(exptable[-1] * _w_p)
+
+_exp_p_pairs = tuple(
+    (
+        int(exptable[i].coeffs[i]),
+        int(exptable[i + 6].coeffs[i]),
+        int(exptable[i].coeffs[i + 6]),
+        int(exptable[i + 6].coeffs[i + 6]),
+    )
+    for i in range(6)
+)
 
 
 def exp_by_p(x: FQ12) -> FQ12:
-    return sum(
-        (table_entry * int(coeff) for table_entry, coeff in zip(exptable, x.coeffs)),
-        FQ12.zero(),
+    c = x.coeffs
+    out = [0] * 12
+    for i, (t00, t10, t01, t11) in enumerate(_exp_p_pairs):
+        a0 = int(c[i])
+        a1 = int(c[i + 6])
+        out[i] = (a0 * t00 + a1 * t10) % field_modulus
+        out[i + 6] = (a0 * t01 + a1 * t11) % field_modulus
+    return FQ12._from_coeffs(tuple(out))
+
+
+_gamma_p2 = int(exp_by_p(_w_p).coeffs[1])
+_p2_table = tuple(pow(_gamma_p2, i, field_modulus) for i in range(12))
+
+
+def _exp_by_p2(x: FQ12) -> FQ12:
+    return FQ12._from_coeffs(
+        tuple((int(c) * g) % field_modulus for c, g in zip(x.coeffs, _p2_table))
     )
 
 
+def _conj(x: FQ12) -> FQ12:
+    c = x.coeffs
+    p = field_modulus
+    return FQ12._from_coeffs(
+        (
+            int(c[0]),
+            (-int(c[1])) % p,
+            int(c[2]),
+            (-int(c[3])) % p,
+            int(c[4]),
+            (-int(c[5])) % p,
+            int(c[6]),
+            (-int(c[7])) % p,
+            int(c[8]),
+            (-int(c[9])) % p,
+            int(c[10]),
+            (-int(c[11])) % p,
+        )
+    )
+
+
+def _final_exponentiate(p: FQ12) -> FQ12:
+    if p == FQ12.zero():
+        return p
+    # Easy part: p^((p^6 - 1)(p^2 + 1))
+    p2 = _exp_by_p2(p) * p
+    p3 = _conj(p2) / p2
+
+    # Hard part: p3^((p^4 - p^2 + 1) // curve_order)
+    # With u = -ate_loop_count and q = (u - 1)^2 // 3:
+    # (p^4 - p^2 + 1) // curve_order = q * (p + u) * (p^2 + u^2 - 1) + 1
+    # In the cyclotomic subgroup (p3^(p^6 + 1) == 1), inversion is conjugation.
+    u_abs = ate_loop_count
+    t0 = (p3 ** ((u_abs + 1) // 3)) ** (u_abs + 1)
+    t1 = exp_by_p(t0) * _conj(t0**u_abs)
+    t2 = _exp_by_p2(t1) * ((t1**u_abs) ** u_abs) * _conj(t1)
+    return t2 * p3
+
+
 def final_exponentiate(p: FQ12) -> FQ12:
-    cofactor = (field_modulus**4 - field_modulus**2 + 1) // curve_order
-    p2 = exp_by_p(exp_by_p(p)) * p
-    p3 = exp_by_p(exp_by_p(exp_by_p(exp_by_p(exp_by_p(exp_by_p(p2)))))) / p2
-    return p3**cofactor
+    return _final_exponentiate(p)
