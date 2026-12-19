@@ -1,9 +1,18 @@
+import pytest
 import binascii
 
 from py_ecc.secp256k1 import (
     ecdsa_raw_recover,
     ecdsa_raw_sign,
     privtopub,
+)
+from py_ecc.secp256k1.secp256k1 import (
+    G,
+    N,
+    P,
+    bytes_to_int,
+    inv,
+    multiply,
 )
 
 priv = binascii.unhexlify(
@@ -32,3 +41,39 @@ def test_issue_4_bug():
     r = int("5897c2c7c7412b0a555fb6f053ddb6047c59666bbebc6f5573134e074992d841", 16)
     s = int("1c71d1c62b74caff8695a186e2a24dd701070ba9946748318135e3ac0950b1d4", 16)
     ecdsa_raw_recover(unsigned_message, (v, r, s))
+
+
+def _signature_recovering_to_infinity(msghash, k):
+    # With R = k * G and s = z / k, s * R == z * G, so the recovered key
+    # r**-1 * (s * R - z * G) is the point at infinity.
+    z = bytes_to_int(msghash)
+    R = multiply(G, k)
+    return 27 + R[1] % 2, R[0], z * inv(k, N) % N
+
+
+@pytest.mark.parametrize(
+    "msghash,k",
+    (
+        (b"\x35" * 32, 2),
+        (b"\x35" * 32, 3),
+        (b"\x11" * 32, 0x1234567),
+        (b"\xff" * 32, N - 2),
+    ),
+    ids=("k=2", "k=3", "k=0x1234567", "k=N-2"),
+)
+def test_ecdsa_raw_recover_rejects_point_at_infinity(msghash, k):
+    v, r, s = _signature_recovering_to_infinity(msghash, k)
+    assert 0 < r < N and 0 < s < N
+
+    with pytest.raises(ValueError, match="point at infinity"):
+        ecdsa_raw_recover(msghash, (v, r, s))
+
+
+def test_ecdsa_raw_recover_still_recovers_with_same_r():
+    # Same R as a signature that would recover to infinity, but a different s,
+    # so the check must only reject the infinity case itself.
+    msghash = b"\x11" * 32
+    v, r, s = _signature_recovering_to_infinity(msghash, 0x1234567)
+    recovered = ecdsa_raw_recover(msghash, (v, r, (s + 1) % N))
+    assert recovered != (0, 0)
+    assert recovered[1] ** 2 % P == (recovered[0] ** 3 + 7) % P

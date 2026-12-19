@@ -277,6 +277,13 @@ def ecdsa_raw_recover(msghash: bytes, vrs: tuple[int, int, int]) -> "PlainPoint2
     XY = jacobian_multiply((x, y, 1), s)
     Qr = jacobian_add(Gz, XY)
     Q = jacobian_multiply(Qr, inv(r, N))
+    # The jacobian helpers use y == 0 for the point at infinity. A signature
+    # with s * R == z * G recovers to it, which is not a public key, so reject
+    # it like libsecp256k1 does instead of returning (0, 0).
+    if not Q[1]:
+        raise ValueError(
+            "sig is invalid, recovered public key is the point at infinity"
+        )
     Q_jacobian = from_jacobian(Q)
 
     return Q_jacobian
