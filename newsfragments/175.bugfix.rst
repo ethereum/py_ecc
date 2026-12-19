@@ -1,0 +1,1 @@
+Reject signatures in ``secp256k1.ecdsa_raw_recover`` that recover to the point at infinity instead of returning ``(0, 0)``.
