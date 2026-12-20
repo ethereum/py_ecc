@@ -76,6 +76,8 @@ def expand_message_xmd(
     r_in_bytes = hash_function().block_size
     if len(DST) > 255:
         raise ValueError("DST must be <= 255 bytes")
+    if len_in_bytes < 0 or len_in_bytes > 65535:
+        raise ValueError("invalid len in bytes for hash function")
     ell = math.ceil(len_in_bytes / b_in_bytes)
     if ell > 255:
         raise ValueError("invalid len in bytes for hash function")

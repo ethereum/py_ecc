@@ -97,3 +97,9 @@ def test_expand_message_xmd_sha256(msg, len_in_bytes, uniform_bytes):
         )
         == uniform_bytes
     )
+
+
+@pytest.mark.parametrize("invalid_len", [-1, -32, 65536])
+def test_expand_message_xmd_rejects_out_of_range_length(invalid_len):
+    with pytest.raises(ValueError, match="invalid len in bytes"):
+        expand_message_xmd(b"msg", b"DST", invalid_len, sha256)
