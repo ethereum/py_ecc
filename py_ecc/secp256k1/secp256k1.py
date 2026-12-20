@@ -276,6 +276,11 @@ def ecdsa_raw_recover(msghash: bytes, vrs: tuple[int, int, int]) -> "PlainPoint2
     Gz = jacobian_multiply((Gx, Gy, 1), (N - z) % N)
     XY = jacobian_multiply((x, y, 1), s)
     Qr = jacobian_add(Gz, XY)
+    # Reject the point at infinity before the final scalar multiplication.
+    if not Qr[1]:
+        raise ValueError(
+            "sig is invalid, recovered public key is the point at infinity"
+        )
     Q = jacobian_multiply(Qr, inv(r, N))
     Q_jacobian = from_jacobian(Q)
 
