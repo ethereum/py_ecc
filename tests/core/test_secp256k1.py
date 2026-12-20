@@ -5,6 +5,7 @@ from py_ecc.secp256k1 import (
     ecdsa_raw_recover,
     ecdsa_raw_sign,
     privtopub,
+    secp256k1,
 )
 from py_ecc.secp256k1.secp256k1 import (
     G,
@@ -77,3 +78,20 @@ def test_ecdsa_raw_recover_still_recovers_with_same_r():
     recovered = ecdsa_raw_recover(msghash, (v, r, (s + 1) % N))
     assert recovered != (0, 0)
     assert recovered[1] ** 2 % P == (recovered[0] ** 3 + 7) % P
+
+
+def test_recover_identity_skips_final_multiplication(monkeypatch):
+    digest = bytes.fromhex("42" * 32)
+    signature = ecdsa_raw_sign(digest, (1).to_bytes(32, "big"))
+
+    def unexpected_inverse(*_args):
+        pytest.fail("recovery must reject the identity before the final inverse")
+
+    # Simulate only the internal addition result, not a crafted signature.
+    monkeypatch.setattr(secp256k1, "jacobian_add", lambda *_args: (0, 0, 1))
+    monkeypatch.setattr(secp256k1, "inv", unexpected_inverse)
+
+    with pytest.raises(
+        ValueError, match="recovered public key is the point at infinity"
+    ):
+        ecdsa_raw_recover(digest, signature)
